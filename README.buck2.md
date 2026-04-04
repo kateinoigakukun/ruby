@@ -17,7 +17,8 @@ CRuby needs generated sources/headers from templates.
 ./tool/buck2_prep.sh
 ```
 
-This is now **configure-free**. It generates required artifacts directly via Ruby tools.
+This generates required artifacts directly via Ruby tools, and materializes
+`include/ruby/config.h` from host probe output.
 
 ## Build
 
@@ -30,6 +31,6 @@ buck2 run //:miniruby -- --version
 
 ## Notes
 
-- Prep is configure-free now, but still uses a host config header snapshot (`include/ruby/config.h`) for linux/x86_64.
+- Prep computes host config and copies `.ext/include/<arch>/ruby/config.h` to `include/ruby/config.h`.
 - Buck handles compile/link of miniruby and core graph.
 - Next milestones: move generation into BUCK genrules, add host feature probe replacement for `config.h`, full `ruby` target, ext/ tree, benchmark harness.
