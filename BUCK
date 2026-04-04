@@ -128,7 +128,7 @@ cxx_library(
         "object.c",
         "pack.c",
         "pathname.c",
-        "parse.c",
+        ":gen_parse_c",
         "parser_st.c",
         "proc.c",
         "process.c",
@@ -175,7 +175,10 @@ cxx_library(
         "enc/us_ascii.c",
         "enc/unicode.c",
         "enc/utf_8.c",
-        "enc/trans/newline.c",
+        (
+            ":gen_newline_c",
+            ["-x", "c"],
+        ),
         (
             "coroutine/amd64/Context.S",
             ["-DPREFIXED_SYMBOL(name)=name"],
@@ -211,7 +214,11 @@ cxx_library(
     ],
     headers = glob([
         "**/*.h",
-    ]),
+    ], exclude = [
+        "parse.h",
+    ]) + [
+        ":gen_parse_h",
+    ],
     compiler_flags = [
         "-fstack-protector-strong",
         "-U_FORTIFY_SOURCE",
