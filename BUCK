@@ -1,10 +1,90 @@
 oncall("oss")
 
-# Phase-0/1 bootstrap port: core CRuby binary graph in Buck2.
-# Not a make wrapper: Buck drives C/C++ compile + archive + final link.
-# Generated sources (parse.c/encdb/transdb/...) are currently produced via
-# explicit prep script (see tool/buck2_prep.rb) to avoid opaque configure-time
-# templating in analysis phase.
+# Native prep targets: generated artifacts in buck-out.
+genrule(
+    name = "gen_id_h",
+    out = "id.h",
+    srcs = ["tool/generic_erb.rb", "template/id.h.tmpl", "defs/id.def"],
+    bash = "ruby tool/generic_erb.rb --output=$OUT template/id.h.tmpl",
+)
+
+genrule(
+    name = "gen_known_errors_inc",
+    out = "known_errors.inc",
+    srcs = ["tool/generic_erb.rb", "template/known_errors.inc.tmpl", "defs/known_errors.def"],
+    bash = "ruby tool/generic_erb.rb -c -o $OUT template/known_errors.inc.tmpl defs/known_errors.def",
+)
+
+genrule(
+    name = "gen_vm_call_iseq_optimized_inc",
+    out = "vm_call_iseq_optimized.inc",
+    srcs = ["tool/generic_erb.rb", "template/call_iseq_optimized.inc.tmpl"],
+    bash = "ruby tool/generic_erb.rb -c -o $OUT template/call_iseq_optimized.inc.tmpl",
+)
+
+genrule(
+    name = "gen_encdb_h",
+    out = "encdb.h",
+    srcs = ["tool/generic_erb.rb"] + glob(["template/encdb.h.tmpl", "enc/*.[ch]"]),
+    bash = "ruby tool/generic_erb.rb -c -o $OUT template/encdb.h.tmpl enc enc",
+)
+
+genrule(
+    name = "gen_transdb_h",
+    out = "transdb.h",
+    srcs = ["tool/generic_erb.rb"] + glob(["template/transdb.h.tmpl", "enc/trans/**"]),
+    bash = "ruby tool/generic_erb.rb -c -o $OUT template/transdb.h.tmpl enc/trans enc/trans",
+)
+
+genrule(
+    name = "gen_parse_c",
+    out = "parse.c",
+    srcs = ["parse.y", "tool/id2token.rb", "defs/id.def"] + glob(["tool/lrama/**"]),
+    bash = "ruby tool/id2token.rb parse.y > $TMP/parse_id2.y && ruby tool/lrama/exe/lrama -o $OUT -H$TMP/parse.h $TMP/parse_id2.y",
+)
+
+genrule(
+    name = "gen_parse_h",
+    out = "parse.h",
+    srcs = ["parse.y", "tool/id2token.rb", "defs/id.def"] + glob(["tool/lrama/**"]),
+    bash = "ruby tool/id2token.rb parse.y > $TMP/parse_id2.y && ruby tool/lrama/exe/lrama -o $TMP/parse.c -H$OUT $TMP/parse_id2.y",
+)
+
+genrule(
+    name = "gen_newline_c",
+    out = "newline.c",
+    srcs = ["tool/transcode-tblgen.rb", "enc/trans/newline.trans"],
+    bash = "ruby tool/transcode-tblgen.rb -vo $OUT enc/trans/newline.trans",
+)
+
+genrule(
+    name = "gen_verconf_h",
+    out = "verconf.h",
+    bash = "cat > $OUT <<'EOF'\n#define RUBY_BASE_NAME\t\t\t\"ruby\"\n#define RUBY_VERSION_NAME\t\t\"ruby-\"RUBY_LIB_VERSION\n#define RUBY_LIB_VERSION_STYLE\t\t3\t/* full */\n#define RUBY_EXEC_PREFIX\t\t\"/usr/local\"\n#define RUBY_LIB_PREFIX \t\tRUBY_EXEC_PREFIX\"/lib/ruby\"\n#define RUBY_ARCH_PREFIX_FOR(arch)\tRUBY_LIB_PREFIX\"/\"arch\n#define RUBY_SITEARCH_PREFIX_FOR(arch)\tRUBY_LIB_PREFIX\"/\"arch\n#define RUBY_LIB\t\t\tRUBY_LIB_PREFIX\"/\"RUBY_LIB_VERSION\n#define RUBY_ARCH_LIB_FOR(arch) \tRUBY_LIB\"/\"arch\n#define RUBY_SITE_LIB\t\t\tRUBY_LIB_PREFIX\"/site_ruby\"\n#define RUBY_SITE_ARCH_LIB_FOR(arch)\tRUBY_SITE_LIB2\"/\"arch\n#define RUBY_VENDOR_LIB \t\tRUBY_LIB_PREFIX\"/vendor_ruby\"\n#define RUBY_VENDOR_ARCH_LIB_FOR(arch)\tRUBY_VENDOR_LIB2\"/\"arch\nEOF",
+)
+
+genrule(
+    name = "gen_builtin_binary",
+    out = "builtin_binary.rbbin",
+    bash = "printf 'static const struct builtin_binary builtin_binary[] = {\\n    { NULL, },\\n};\\n#define BUILTIN_BINARY_SIZE 0\\n' > $OUT",
+)
+
+genrule(
+    name = "prep_native",
+    out = "prep_native.stamp",
+    bash = "touch $OUT",
+    srcs = [
+        ":gen_id_h",
+        ":gen_known_errors_inc",
+        ":gen_vm_call_iseq_optimized_inc",
+        ":gen_encdb_h",
+        ":gen_transdb_h",
+        ":gen_parse_c",
+        ":gen_newline_c",
+        ":gen_verconf_h",
+        ":gen_builtin_binary",
+    ],
+)
 
 cxx_library(
     name = "ruby_core",
@@ -219,4 +299,3 @@ cxx_binary(
     ],
     deps = [":ruby_core"],
 )
-

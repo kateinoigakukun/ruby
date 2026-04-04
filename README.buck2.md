@@ -9,16 +9,25 @@ This repository starts a real Buck2 port of CRuby's core build graph.
 - `buck2 run //:miniruby -- --version` works.
 - Not a thin `make` wrapper for compilation/link.
 
-## One-time prep
+## Native prep target
 
-CRuby needs generated sources/headers from templates.
+Use Buck to run prep generators natively:
+
+```bash
+buck2 build //:prep_native
+```
+
+This runs generation rules for parser/template/transcode artifacts in `buck-out`.
+
+## Optional workspace prep
+
+You can still run:
 
 ```bash
 ./tool/buck2_prep.sh
 ```
 
-This generates required artifacts directly via Ruby tools, and materializes
-`include/ruby/config.h` from host probe output.
+for a workspace-materialized prep flow (and host `config.h` materialization).
 
 ## Build
 
@@ -31,6 +40,7 @@ buck2 run //:miniruby -- --version
 
 ## Notes
 
-- Prep computes host config and copies `.ext/include/<arch>/ruby/config.h` to `include/ruby/config.h`.
+- Buck now has a native prep target `//:prep_native` for deterministic generators.
+- Host feature probing (`config.h`) is still the remaining configure-era piece.
 - Buck handles compile/link of miniruby and core graph.
-- Next milestones: move generation into BUCK genrules, add host feature probe replacement for `config.h`, full `ruby` target, ext/ tree, benchmark harness.
+- Next milestones: add Buck-native host feature probe replacement for `config.h`, full `ruby` target, ext/ tree, benchmark harness.
