@@ -10,14 +10,14 @@ genrule(
 
 genrule(
     name = "gen_known_errors_inc",
-    out = "known_errors.inc",
+    out = "known_errors.inc.h",
     srcs = ["tool/generic_erb.rb", "template/known_errors.inc.tmpl", "defs/known_errors.def"],
     bash = "ruby tool/generic_erb.rb -c -o $OUT template/known_errors.inc.tmpl defs/known_errors.def",
 )
 
 genrule(
     name = "gen_vm_call_iseq_optimized_inc",
-    out = "vm_call_iseq_optimized.inc",
+    out = "vm_call_iseq_optimized.inc.h",
     srcs = ["tool/generic_erb.rb", "template/call_iseq_optimized.inc.tmpl"],
     bash = "ruby tool/generic_erb.rb -c -o $OUT template/call_iseq_optimized.inc.tmpl",
 )
@@ -65,7 +65,7 @@ genrule(
 
 genrule(
     name = "gen_builtin_binary",
-    out = "builtin_binary.rbbin",
+    out = "builtin_binary.rbbin.h",
     bash = "printf 'static const struct builtin_binary builtin_binary[] = {\\n    { NULL, },\\n};\\n#define BUILTIN_BINARY_SIZE 0\\n' > $OUT",
 )
 
@@ -84,6 +84,29 @@ genrule(
         ":gen_verconf_h",
         ":gen_builtin_binary",
     ],
+)
+
+# Internal alias headers so existing #include "*.inc" / "*.rbbin" names resolve
+# to Buck-generated files without touching upstream C source yet.
+genrule(
+    name = "gen_known_errors_inc_alias",
+    out = "known_errors.inc",
+    srcs = [":gen_known_errors_inc"],
+    bash = "cp $(location :gen_known_errors_inc) $OUT",
+)
+
+genrule(
+    name = "gen_vm_call_iseq_optimized_inc_alias",
+    out = "vm_call_iseq_optimized.inc",
+    srcs = [":gen_vm_call_iseq_optimized_inc"],
+    bash = "cp $(location :gen_vm_call_iseq_optimized_inc) $OUT",
+)
+
+genrule(
+    name = "gen_builtin_binary_alias",
+    out = "builtin_binary.rbbin",
+    srcs = [":gen_builtin_binary"],
+    bash = "cp $(location :gen_builtin_binary) $OUT",
 )
 
 cxx_library(
@@ -216,8 +239,22 @@ cxx_library(
         "**/*.h",
     ], exclude = [
         "parse.h",
+        "id.h",
+        "encdb.h",
+        "transdb.h",
+        "verconf.h",
+        "known_errors.inc",
+        "vm_call_iseq_optimized.inc",
+        "builtin_binary.rbbin",
     ]) + [
         ":gen_parse_h",
+        ":gen_id_h",
+        ":gen_encdb_h",
+        ":gen_transdb_h",
+        ":gen_verconf_h",
+        ":gen_known_errors_inc_alias",
+        ":gen_vm_call_iseq_optimized_inc_alias",
+        ":gen_builtin_binary_alias",
     ],
     compiler_flags = [
         "-fstack-protector-strong",

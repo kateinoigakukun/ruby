@@ -42,7 +42,7 @@ buck2 run //:miniruby -- --version
 ## Notes
 
 - Buck has a native prep target `//:prep_native` for deterministic generators.
-- `parse.c`/`parse.h` and `newline.c` are now consumed from Buck gen targets.
+- `parse.c`/`parse.h`, `newline.c`, and generated include artifacts (`id.h`, `encdb.h`, `transdb.h`, `verconf.h`, `known_errors.inc`, `vm_call_iseq_optimized.inc`, `builtin_binary.rbbin`) are consumed from Buck gen targets.
 - Host feature probing (`config.h`) is still the remaining configure-era piece.
 - Buck handles compile/link of miniruby and core graph.
 - Next milestones: add Buck-native host feature probe replacement for `config.h`, full `ruby` target, ext/ tree, benchmark harness.
