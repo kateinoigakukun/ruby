@@ -288,3 +288,6 @@ lcov*.info
 /.claude
 /AGENTS.md
 /CLAUDE.md
+
+# buck2
+/buck-out
