@@ -9,27 +9,27 @@ cd "$ROOT"
 
 RUBY_BIN=${RUBY_BIN:-ruby}
 
-# 1) Materialize host ruby/config.h from Buck-native probe snapshot.
+# 1) Materialize host ruby/config.h from Buck-native probe generator.
 UNAME_S="$(uname -s)"
 UNAME_M="$(uname -m)"
 case "$UNAME_S:$UNAME_M" in
   Linux:x86_64)
-    PROBED_CONFIG="tool/config_probe/linux_x86_64/ruby_config.h"
+    CONFIG_PROBE_SCRIPT="tool/config_probe/linux_x86_64/generate_config_h.sh"
     ;;
   *)
-    echo "unsupported host for buck2 prep config_probe snapshot: ${UNAME_S}:${UNAME_M}" >&2
+    echo "unsupported host for buck2 prep config_probe: ${UNAME_S}:${UNAME_M}" >&2
     echo "expected Linux:x86_64" >&2
     exit 1
     ;;
 esac
 
-if [[ ! -f "$PROBED_CONFIG" ]]; then
-  echo "missing config_probe snapshot: $PROBED_CONFIG" >&2
+if [[ ! -x "$CONFIG_PROBE_SCRIPT" ]]; then
+  echo "missing or non-executable config_probe generator: $CONFIG_PROBE_SCRIPT" >&2
   exit 1
 fi
 
 mkdir -p include/ruby
-cp "$PROBED_CONFIG" include/ruby/config.h
+"$CONFIG_PROBE_SCRIPT" include/ruby/config.h
 
 # 2) Generated headers/sources from templates.
 "$RUBY_BIN" tool/generic_erb.rb --output=id.h template/id.h.tmpl

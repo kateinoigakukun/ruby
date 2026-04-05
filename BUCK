@@ -72,8 +72,11 @@ genrule(
 genrule(
     name = "gen_ruby_config_h",
     out = "ruby/config.h",
-    srcs = ["tool/config_probe/linux_x86_64/ruby_config.h"],
-    bash = "cp tool/config_probe/linux_x86_64/ruby_config.h $OUT",
+    srcs = [
+        "tool/config_probe/linux_x86_64/generate_config_h.sh",
+        "tool/config_probe/linux_x86_64/ruby_config.h",
+    ],
+    bash = "bash tool/config_probe/linux_x86_64/generate_config_h.sh $OUT",
 )
 
 genrule(
