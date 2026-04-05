@@ -27,12 +27,15 @@ cc_bin="${CC:-cc}"
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 
-cat >"$tmpdir/sizes.c" <<'C_EOF'
+cat >"$tmpdir/type_probe.c" <<'C_EOF'
 #include <stdio.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 #include <time.h>
+
+#define SIGNOF(type) ((((type)-1) < (type)0) ? -1 : +1)
+
 int main(void) {
   printf("SIZEOF_INT=%zu\n", sizeof(int));
   printf("SIZEOF_SHORT=%zu\n", sizeof(short));
@@ -46,58 +49,199 @@ int main(void) {
   printf("SIZEOF_CLOCK_T=%zu\n", sizeof(clock_t));
   printf("SIZEOF_SIZE_T=%zu\n", sizeof(size_t));
   printf("SIZEOF_PTRDIFF_T=%zu\n", sizeof(ptrdiff_t));
+  printf("SIZEOF_DEV_T=%zu\n", sizeof(dev_t));
+  printf("SIZEOF_INTPTR_T=%zu\n", sizeof(intptr_t));
+  printf("SIZEOF_UINTPTR_T=%zu\n", sizeof(uintptr_t));
+  printf("SIZEOF_SSIZE_T=%zu\n", sizeof(ssize_t));
+
+  printf("SIGNEDNESS_OF_PID_T=%d\n", SIGNOF(pid_t));
+  printf("SIGNEDNESS_OF_UID_T=%d\n", SIGNOF(uid_t));
+  printf("SIGNEDNESS_OF_GID_T=%d\n", SIGNOF(gid_t));
+  printf("SIGNEDNESS_OF_TIME_T=%d\n", SIGNOF(time_t));
+  printf("SIGNEDNESS_OF_DEV_T=%d\n", SIGNOF(dev_t));
+  printf("SIGNEDNESS_OF_OFF_T=%d\n", SIGNOF(off_t));
+
+#if defined(__SIZEOF_INT128__)
+  printf("HAVE_INT128_T=1\n");
+  printf("HAVE_UINT128_T=1\n");
+  printf("SIZEOF___INT128=%d\n", (int)sizeof(__int128));
+#else
+  printf("HAVE_INT128_T=0\n");
+  printf("HAVE_UINT128_T=0\n");
+  printf("SIZEOF___INT128=0\n");
+#endif
+
   return 0;
 }
 C_EOF
+"$cc_bin" "$tmpdir/type_probe.c" -o "$tmpdir/type_probe"
+"$tmpdir/type_probe" > "$tmpdir/probed.env"
 
-"$cc_bin" "$tmpdir/sizes.c" -o "$tmpdir/sizes"
-"$tmpdir/sizes" > "$tmpdir/probed.env"
-
-snapshot_define() {
-  local key="$1"
-  awk -v k="$key" '$1 == "#define" && $2 == k { print $3; exit }' "$SNAPSHOT"
-}
-
-probed_define() {
+get_probe() {
   local key="$1"
   awk -F= -v k="$key" '$1 == k { print $2; exit }' "$tmpdir/probed.env"
 }
 
-validate_define() {
+require_probe() {
   local key="$1"
-  local expected
-  local probed
-  expected="$(snapshot_define "$key")"
-  probed="$(probed_define "$key")"
-  if [[ -z "$expected" || -z "$probed" ]]; then
-    echo "failed to resolve define $key (expected='$expected' probed='$probed')" >&2
+  local value
+  value="$(get_probe "$key")"
+  if [[ -z "$value" ]]; then
+    echo "missing required probe value: $key" >&2
     exit 1
   fi
-  if [[ "$expected" != "$probed" ]]; then
-    echo "config_probe mismatch for $key: snapshot=$expected probed=$probed" >&2
-    exit 1
+  printf '%s' "$value"
+}
+
+cc_try() {
+  local src="$1"
+  shift
+  if "$cc_bin" "$tmpdir/$src" -o "$tmpdir/${src%.c}" "$@" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+probe_header() {
+  local macro="$1"
+  local header="$2"
+  cat >"$tmpdir/hdr.c" <<H_EOF
+#include <$header>
+int main(void) { return 0; }
+H_EOF
+  if cc_try hdr.c; then
+    echo "$macro=1" >> "$tmpdir/probed.env"
+  else
+    echo "$macro=0" >> "$tmpdir/probed.env"
   fi
 }
 
-validate_define SIZEOF_INT
-validate_define SIZEOF_SHORT
-validate_define SIZEOF_LONG
-validate_define SIZEOF_LONG_LONG
-validate_define SIZEOF_OFF_T
-validate_define SIZEOF_VOIDP
-validate_define SIZEOF_FLOAT
-validate_define SIZEOF_DOUBLE
-validate_define SIZEOF_TIME_T
-validate_define SIZEOF_CLOCK_T
-validate_define SIZEOF_SIZE_T
-validate_define SIZEOF_PTRDIFF_T
+probe_symbol() {
+  local macro="$1"
+  local includes="$2"
+  local body="$3"
+  shift 3
+  cat >"$tmpdir/sym.c" <<S_EOF
+$includes
+int main(void) { $body; return 0; }
+S_EOF
+  if cc_try sym.c "$@"; then
+    echo "$macro=1" >> "$tmpdir/probed.env"
+  else
+    echo "$macro=0" >> "$tmpdir/probed.env"
+  fi
+}
 
+probe_header HAVE_PTHREAD_H pthread.h
+probe_header HAVE_DIRENT_H dirent.h
+probe_header HAVE_SYS_EPOLL_H sys/epoll.h
+probe_header HAVE_STDATOMIC_H stdatomic.h
+probe_header HAVE_X86INTRIN_H x86intrin.h
+probe_header HAVE_GMP_H gmp.h
+probe_header HAVE_SYS_TIME_H sys/time.h
+probe_header HAVE_SYS_RESOURCE_H sys/resource.h
+probe_header HAVE_SYS_SELECT_H sys/select.h
+probe_header HAVE_UNISTD_H unistd.h
+probe_header HAVE_FCNTL_H fcntl.h
+
+probe_symbol HAVE_LIBPTHREAD '#include <pthread.h>' 'pthread_t t; (void)t' -lpthread
+probe_symbol HAVE_LIBGMP '#include <gmp.h>' 'mpz_t z; mpz_init(z); mpz_clear(z)' -lgmp
+probe_symbol HAVE_LIBCRYPT '#include <unistd.h>
+char *crypt(const char*, const char*);' '(void)crypt("x", "xx")' -lcrypt
+probe_symbol HAVE_CLOCK_GETTIME '#include <time.h>' 'struct timespec ts; (void)clock_gettime(CLOCK_MONOTONIC, &ts)'
+probe_symbol HAVE_GETCWD '#include <unistd.h>' 'char b[4]; (void)getcwd(b, sizeof(b))'
+probe_symbol HAVE_MEMMOVE '#include <string.h>' 'char a[4]={0}; memmove(a, a, sizeof(a))'
+probe_symbol HAVE_DUP '#include <unistd.h>' '(void)dup(0)'
+probe_symbol HAVE_DUP2 '#include <unistd.h>' '(void)dup2(0, 1)'
+probe_symbol HAVE_EXPLICIT_BZERO '#include <string.h>' 'char a[4]={0}; explicit_bzero(a, sizeof(a))'
+
+overrides="$tmpdir/overrides.h"
 platform="${uname_m}-linux"
 
+cat > "$overrides" <<O_EOF
+/* config_probe overrides: generated by tool/config_probe/linux_x86_64/generate_config_h.sh */
+#undef RUBY_PLATFORM
+#define RUBY_PLATFORM "$platform"
+O_EOF
+
+emit_num_define() {
+  local key="$1"
+  local value
+  value="$(require_probe "$key")"
+  {
+    echo "#undef $key"
+    echo "#define $key $value"
+  } >> "$overrides"
+}
+
+emit_have_define() {
+  local key="$1"
+  local value
+  value="$(require_probe "$key")"
+  if [[ "$value" == "1" ]]; then
+    {
+      echo "#undef $key"
+      echo "#define $key 1"
+    } >> "$overrides"
+  else
+    echo "#undef $key" >> "$overrides"
+  fi
+}
+
+emit_num_define SIZEOF_INT
+emit_num_define SIZEOF_SHORT
+emit_num_define SIZEOF_LONG
+emit_num_define SIZEOF_LONG_LONG
+emit_num_define SIZEOF_OFF_T
+emit_num_define SIZEOF_VOIDP
+emit_num_define SIZEOF_FLOAT
+emit_num_define SIZEOF_DOUBLE
+emit_num_define SIZEOF_TIME_T
+emit_num_define SIZEOF_CLOCK_T
+emit_num_define SIZEOF_SIZE_T
+emit_num_define SIZEOF_PTRDIFF_T
+emit_num_define SIZEOF_DEV_T
+emit_num_define SIZEOF_INTPTR_T
+emit_num_define SIZEOF_UINTPTR_T
+emit_num_define SIZEOF_SSIZE_T
+emit_num_define SIZEOF___INT128
+
+emit_num_define SIGNEDNESS_OF_PID_T
+emit_num_define SIGNEDNESS_OF_UID_T
+emit_num_define SIGNEDNESS_OF_GID_T
+emit_num_define SIGNEDNESS_OF_TIME_T
+emit_num_define SIGNEDNESS_OF_DEV_T
+emit_num_define SIGNEDNESS_OF_OFF_T
+
+emit_have_define HAVE_INT128_T
+emit_have_define HAVE_UINT128_T
+emit_have_define HAVE_PTHREAD_H
+emit_have_define HAVE_DIRENT_H
+emit_have_define HAVE_SYS_EPOLL_H
+emit_have_define HAVE_STDATOMIC_H
+emit_have_define HAVE_X86INTRIN_H
+emit_have_define HAVE_GMP_H
+emit_have_define HAVE_SYS_TIME_H
+emit_have_define HAVE_SYS_RESOURCE_H
+emit_have_define HAVE_SYS_SELECT_H
+emit_have_define HAVE_UNISTD_H
+emit_have_define HAVE_FCNTL_H
+emit_have_define HAVE_LIBPTHREAD
+emit_have_define HAVE_LIBGMP
+emit_have_define HAVE_LIBCRYPT
+emit_have_define HAVE_CLOCK_GETTIME
+emit_have_define HAVE_GETCWD
+emit_have_define HAVE_MEMMOVE
+emit_have_define HAVE_DUP
+emit_have_define HAVE_DUP2
+emit_have_define HAVE_EXPLICIT_BZERO
+
 mkdir -p "$(dirname "$OUT")"
-awk -v platform="$platform" '
-  $1 == "#define" && $2 == "RUBY_PLATFORM" {
-    print "#define RUBY_PLATFORM \"" platform "\""
+awk -v injected="$overrides" '
+  /^#endif \/\* INCLUDE_RUBY_CONFIG_H \*\// {
+    while ((getline line < injected) > 0) print line
+    close(injected)
+    print
     next
   }
   { print }
