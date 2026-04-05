@@ -70,6 +70,13 @@ genrule(
 )
 
 genrule(
+    name = "gen_ruby_config_h",
+    out = "ruby/config.h",
+    srcs = ["tool/config_probe/linux_x86_64/ruby_config.h"],
+    bash = "cp tool/config_probe/linux_x86_64/ruby_config.h $OUT",
+)
+
+genrule(
     name = "prep_native",
     out = "prep_native.stamp",
     bash = "touch $OUT",
@@ -83,6 +90,7 @@ genrule(
         ":gen_newline_c",
         ":gen_verconf_h",
         ":gen_builtin_binary",
+        ":gen_ruby_config_h",
     ],
 )
 
@@ -246,12 +254,14 @@ cxx_library(
         "known_errors.inc",
         "vm_call_iseq_optimized.inc",
         "builtin_binary.rbbin",
+        "include/ruby/config.h",
     ]) + [
         ":gen_parse_h",
         ":gen_id_h",
         ":gen_encdb_h",
         ":gen_transdb_h",
         ":gen_verconf_h",
+        ":gen_ruby_config_h",
         ":gen_known_errors_inc_alias",
         ":gen_vm_call_iseq_optimized_inc_alias",
         ":gen_builtin_binary_alias",
