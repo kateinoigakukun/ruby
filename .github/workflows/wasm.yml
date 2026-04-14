@@ -46,7 +46,7 @@ jobs:
       WASI_SDK_VERSION_MAJOR: 32
       WASI_SDK_VERSION_MINOR: 0
       BINARYEN_VERSION: 129
-      WASMTIME_VERSION: v15.0.0
+      WASMTIME_VERSION: v43.0.1
 
     runs-on: ubuntu-22.04
 
@@ -151,13 +151,13 @@ jobs:
           echo "Try on Playground: https://ruby.github.io/play-ruby?run=$GITHUB_RUN_ID" >> $GITHUB_STEP_SUMMARY
 
       - name: Run basictest
-        run: wasmtime run ./../build/miniruby --mapdir /::./ -- basictest/test.rb
+        run: wasmtime run --dir .::/ ./../build/miniruby basictest/test.rb
         working-directory: src
 
       - name: Run bootstraptest (no thread)
         run: |
           NO_THREAD_TESTS="$(grep -L Thread -R ./bootstraptest | awk -F/ '{ print $NF }' | uniq | sed -n 's/test_\(.*\).rb/\1/p' | paste -s -d, -)"
-          ruby ./bootstraptest/runner.rb --ruby="$(which wasmtime) run $PWD/../build/ruby --mapdir /::./ -- " --verbose "--sets=$NO_THREAD_TESTS"
+          ruby ./bootstraptest/runner.rb --ruby="$(which wasmtime) run --dir .::/ $PWD/../build/ruby" --verbose "--sets=$NO_THREAD_TESTS"
         working-directory: src
 
       - uses: ./.github/actions/slack
